@@ -1,0 +1,5 @@
+# Agent Dependencies
+psutil
+requests
+python-nmap
+paramiko
