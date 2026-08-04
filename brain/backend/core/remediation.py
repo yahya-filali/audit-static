@@ -130,7 +130,7 @@ class RemediationEngine:
         title = finding.get("title", "").lower()
         service = finding.get("service", "").lower()
         port = finding.get("port")
-        os_key = "windows" if "windows" in os_info.lower() else "linux"
+        os_key = "windows" if "windows" in str(os_info or "").lower() else "linux"
 
         # 1. Port-specific quick fix (highest priority)
         if port and port in self.PORT_QUICKFIX:
@@ -255,7 +255,7 @@ class RemediationEngine:
         fix version and product name extracted directly from the NVD response.
         Falls back to a generic package-upgrade command when no specific fix version is known.
         """
-        os_key = "windows" if "windows" in os_info.lower() else "linux"
+        os_key = "windows" if "windows" in str(os_info or "").lower() else "linux"
         product_clean = product.lower().split()[0]  # e.g. "openssh" from "openssh 8.2"
         pkg_info = self.SERVICE_MAP.get(product_clean, {})
 

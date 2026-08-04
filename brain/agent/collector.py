@@ -6,6 +6,7 @@ import requests
 import sys
 import time
 import subprocess
+import shutil
 import os
 import re
 from datetime import datetime
@@ -85,16 +86,22 @@ def collect_docker_info(data):
     has_docker = False
     docker_info = {"running_containers": 0, "names": []}
     try:
-        # Check if docker command exists
-        if subprocess.call(["docker", "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=True if data["os"] == "Windows" else False) == 0:
-            has_docker = True
-            # Try to get containers
+        # Resolve docker executable once (handle missing executable as Docker unavailable)
+        docker_exe = shutil.which("docker")
+        if docker_exe:
             try:
-                names_raw = subprocess.check_output(["docker", "ps", "--format", "{{.Names}}"], text=True).strip()
-                if names_raw:
-                    docker_info["names"] = names_raw.split('\n')
-                    docker_info["running_containers"] = len(docker_info["names"])
-            except: pass
+                if subprocess.call([docker_exe, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                    has_docker = True
+                    # Try to get containers
+                    try:
+                        names_raw = subprocess.check_output([docker_exe, "ps", "--format", "{{.Names}}"], text=True, stderr=subprocess.DEVNULL).strip()
+                        if names_raw:
+                            docker_info["names"] = names_raw.split('\n')
+                            docker_info["running_containers"] = len(docker_info["names"])
+                    except:
+                        pass
+            except:
+                pass
     except: pass
     
     data["capabilities"]["docker"] = has_docker
@@ -252,6 +259,7 @@ def get_nmap_scanner():
 def is_admin():
     """Check if the agent is running with administrative privileges."""
     try:
+        import ctypes
         if platform.system().lower() == 'windows':
             return ctypes.windll.shell32.IsUserAnAdmin() != 0
         return os.getuid() == 0
@@ -399,10 +407,12 @@ def agent_scan_network(network_cidr, ports_to_scan=None):
         for ip in active_ips:
             print(f"  [*] Fallback audit for {ip}...")
             open_ports = []
-            def check_port(p):
-                if scan_port(ip, p, timeout=0.3):
-                    try: svc = socket.getservbyport(p)
-                    except: svc = "unknown"
+            def check_port(p, _ip=ip):
+                if scan_port(_ip, p, timeout=0.3):
+                    try:
+                        svc = socket.getservbyport(p)
+                    except:
+                        svc = "unknown"
                     return {"port_number": p, "service": svc, "version": ""}
                 return None
             

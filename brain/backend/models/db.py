@@ -1,6 +1,7 @@
 from typing import Optional, List
 from sqlmodel import Field, SQLModel, Relationship, Column, JSON
 from datetime import datetime
+from core.time_utils import utc_now
 import uuid
 
 
@@ -9,7 +10,7 @@ class ScanResultBase(SQLModel):
     ip_address: str = Field(index=True)
     hostname: Optional[str] = None
     os_info: Optional[str] = None
-    scan_time: datetime = Field(default_factory=datetime.utcnow, index=True)
+    scan_time: datetime = Field(default_factory=utc_now, index=True)
     status: str = Field(default="active", index=True)
     audit_data: Optional[dict] = Field(default=None, sa_column=Column(JSON))
 
@@ -90,8 +91,8 @@ class Agent(SQLModel, table=True):
     system_info: Optional[dict] = Field(default=None, sa_column=Column(JSON))
     
     # Timing
-    registered_at: datetime = Field(default_factory=datetime.utcnow)
-    last_heartbeat: datetime = Field(default_factory=datetime.utcnow, index=True)
+    registered_at: datetime = Field(default_factory=utc_now)
+    last_heartbeat: datetime = Field(default_factory=utc_now, index=True)
 
 
 class Integration(SQLModel, table=True):
@@ -116,8 +117,8 @@ class Integration(SQLModel, table=True):
     # Metadata & Snapshots (Renamed from metadata to avoid reserved keyword conflict)
     infra_data: Optional[dict] = Field(default=None, sa_column=Column(JSON))
     
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
 
 
 class User(SQLModel, table=True):
@@ -132,7 +133,7 @@ class User(SQLModel, table=True):
     is_active: bool = Field(default=True)
     
     # Metadata
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
     last_login: Optional[datetime] = None
 
 
@@ -150,8 +151,8 @@ class Credential(SQLModel, table=True):
     # Target scope (optional CIDR or IP list)
     target_scope: Optional[str] = None 
     
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
 
 
 class AgentTask(SQLModel, table=True):
@@ -162,7 +163,7 @@ class AgentTask(SQLModel, table=True):
     payload: dict = Field(default_factory=dict, sa_column=Column(JSON))
     status: str = Field(default="pending", index=True)  # pending, running, completed, failed
     results: Optional[dict] = Field(default=None, sa_column=Column(JSON))
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
     completed_at: Optional[datetime] = None
 
 
@@ -190,5 +191,5 @@ class AuditSchedule(SQLModel, table=True):
     last_run_at: Optional[datetime] = None
     next_run_at: datetime = Field(index=True)
     
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)

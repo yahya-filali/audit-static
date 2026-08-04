@@ -2,15 +2,27 @@
 import os
 from cryptography.fernet import Fernet, InvalidToken
 
+# Cache a validated Fernet instance initialized from VAULT_ENCRYPTION_KEY.
+_FERNET: Fernet | None = None
 
-def _fernet() -> Fernet:
+
+def _init_fernet() -> None:
+    global _FERNET
+    if _FERNET is not None:
+        return
     key = os.getenv("VAULT_ENCRYPTION_KEY")
     if not key:
         raise RuntimeError("VAULT_ENCRYPTION_KEY must be configured")
     try:
-        return Fernet(key.encode())
+        _FERNET = Fernet(key.encode())
     except (ValueError, TypeError) as exc:
         raise RuntimeError("VAULT_ENCRYPTION_KEY must be a valid Fernet key") from exc
+
+
+def _fernet() -> Fernet:
+    if _FERNET is None:
+        _init_fernet()
+    return _FERNET
 
 
 def encrypt_secret(value: str | None) -> str | None:

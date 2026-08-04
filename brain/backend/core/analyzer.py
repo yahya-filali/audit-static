@@ -1,7 +1,8 @@
 from sqlmodel import Session, select
 from models.db import ScanResult, Agent, ScanJob, Credential
 from typing import List, Dict, Optional
-from datetime import datetime, timedelta
+from datetime import timedelta
+from core.time_utils import utc_now
 from core.inspector import Inspector
 from core.compliance import ComplianceEngine
 from models.db import Integration
@@ -265,20 +266,20 @@ class Analyzer:
                     except: continue
 
                 # B. Resource Exhaustion & Stability
-                load_avg = data.get("load_avg", "0 0 0").split()
+                load_avg = str(data.get("load_avg", "0 0 0") or "0 0 0").split()
                 try:
                     if load_avg and float(load_avg[0]) > 2.0:
-                     issues.append({
-                        "severity": "medium",
-                        "host": host.ip_address,
-                        "hostname": display_name,
-                        "title": "High System Load Detected",
-                        "description": f"Current 1-min load average is {load_avg[0]}. Sustained high load may impact reliability.",
-                        "recommendation": "Identify resource-intensive processes and optimize or scale compute resources.",
-                        "port": "System",
-                        "service": "Kernel",
-                        "os_info": host.os_info
-                    })
+                        issues.append({
+                            "severity": "medium",
+                            "host": host.ip_address,
+                            "hostname": display_name,
+                            "title": "High System Load Detected",
+                            "description": f"Current 1-min load average is {load_avg[0]}. Sustained high load may impact reliability.",
+                            "recommendation": "Identify resource-intensive processes and optimize or scale compute resources.",
+                            "port": "System",
+                            "service": "Kernel",
+                            "os_info": host.os_info
+                        })
                 except (ValueError, IndexError):
                     pass
                 
@@ -542,7 +543,7 @@ class Analyzer:
     def _analyze_agent_health(self, agents: List[Agent]) -> List[Dict]:
         """Check agent health and offline status"""
         issues = []
-        offline_threshold = datetime.utcnow() - timedelta(minutes=10)
+        offline_threshold = utc_now() - timedelta(minutes=10)
         
         offline_count = sum(1 for agent in agents if agent.last_heartbeat < offline_threshold)
         

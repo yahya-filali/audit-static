@@ -284,6 +284,26 @@ def get_extension_data(session: Session = Depends(get_session)):
             mem_alloc = vm.get("mem_mb", "Unknown")
             cpu_usage_mhz = vm.get("cpu_usage_mhz", "Unknown")
             mem_usage_mb = vm.get("mem_usage_mb", "Unknown")
+
+            if isinstance(mem_alloc, (int, float)):
+                mem_alloc_gb = mem_alloc / 1024
+            elif mem_alloc != "Unknown":
+                try:
+                    mem_alloc_gb = float(mem_alloc) / 1024
+                except Exception:
+                    mem_alloc_gb = "Unknown"
+            else:
+                mem_alloc_gb = "Unknown"
+
+            if isinstance(mem_usage_mb, (int, float)):
+                mem_usage_gb = mem_usage_mb / 1024
+            elif mem_usage_mb != "Unknown":
+                try:
+                    mem_usage_gb = float(mem_usage_mb) / 1024
+                except Exception:
+                    mem_usage_gb = "Unknown"
+            else:
+                mem_usage_gb = "Unknown"
             
             if cpu_alloc != "Unknown" and cpu_usage_mhz != "Unknown":
                 cpu_util = min(100, (cpu_usage_mhz / (cpu_alloc * 2500)) * 100) if (cpu_alloc * 2500) > 0 else 0
@@ -291,8 +311,8 @@ def get_extension_data(session: Session = Depends(get_session)):
             else:
                 cpu_util = "Unknown"
                 
-            if mem_alloc != "Unknown" and mem_usage_mb != "Unknown":
-                mem_util = min(100, (mem_usage_mb / mem_alloc) * 100) if mem_alloc > 0 else 0
+            if mem_alloc_gb != "Unknown" and mem_usage_gb != "Unknown":
+                mem_util = min(100, (mem_usage_gb / mem_alloc_gb) * 100) if mem_alloc_gb > 0 else 0
                 mem_util = round(mem_util, 1)
             else:
                 mem_util = "Unknown"
@@ -301,7 +321,7 @@ def get_extension_data(session: Session = Depends(get_session)):
                 "id": f"t2-{agent.id}-{idx}",
                 "nom": f"{agent.hostname}-{vm.get('name', 'LocalVM')}",
                 "cpu": {"allocated": cpu_alloc, "utilization": cpu_util},
-                "ram": {"allocated": mem_alloc if mem_alloc == "Unknown" else round(mem_alloc, 1), "utilization": mem_util},
+                "ram": {"allocated": mem_alloc_gb if mem_alloc_gb == "Unknown" else round(mem_alloc_gb, 1), "utilization": mem_util},
                 "storage": {"allocated": "Unknown", "utilization": "Unknown"},
                 "network": {"allocated": "Unknown", "utilization": "Unknown"},
                 "gpu": {"allocated": "Unknown", "utilization": "Unknown"}

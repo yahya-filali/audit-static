@@ -2,6 +2,7 @@ import psutil
 import platform
 import time
 import socket
+import subprocess
 from utils import run_local_cmd
 import json
 import re
@@ -35,7 +36,8 @@ def get_local_network_cidr():
                 match = re.search(r'inet ([\d\.]+/\d+)', output)
                 if match:
                     return str(ipaddress.IPv4Network(match.group(1), strict=False))
-            except:
+            except (subprocess.SubprocessError, OSError, UnicodeDecodeError,
+                    ipaddress.AddressValueError, ipaddress.NetmaskValueError):
                 pass
         
         elif platform.system().lower() == 'windows':
@@ -44,7 +46,8 @@ def get_local_network_cidr():
                 prefix = subprocess.check_output(cmd, shell=True, text=True).strip()
                 if prefix:
                     return str(ipaddress.IPv4Network(f"{local_ip}/{prefix}", strict=False))
-            except:
+            except (subprocess.SubprocessError, OSError, UnicodeDecodeError,
+                    ipaddress.AddressValueError, ipaddress.NetmaskValueError):
                 pass
         fallback = f"{local_ip.rsplit('.', 1)[0]}.0/24"
         return fallback

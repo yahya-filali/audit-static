@@ -108,8 +108,9 @@ const AgentDashboard = () => {
     const fetchAgents = async () => {
         try {
             const res = await fetch(`${API_BASE}/agents`);
+            if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
             const data = await res.json();
-            setAgents(data);
+            setAgents(Array.isArray(data) ? data : []);
         } catch {
             console.error("Agent telemetry failure");
         } finally {

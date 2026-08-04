@@ -3,8 +3,12 @@ Authentication utilities for JWT token generation and password hashing
 """
 import os
 import bcrypt
-from datetime import datetime, timedelta
+import logging
+
+logger = logging.getLogger(__name__)
+from datetime import timedelta
 from typing import Optional
+from core.time_utils import utc_now
 from jose import JWTError, jwt
 from pydantic import BaseModel
 
@@ -31,6 +35,10 @@ if not SECRET_KEY or SECRET_KEY in INVALID_SECRET_PLACEHOLDERS:
         "JWT_SECRET_KEY must be configured and must not use the default placeholder value."
     )
 ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+# Validate algorithm at startup: allow only HMAC-based HS256/HS384/HS512
+_ALLOWED_JWT_ALGORITHMS = {"HS256", "HS384", "HS512"}
+if ALGORITHM not in _ALLOWED_JWT_ALGORITHMS:
+    raise RuntimeError(f"Invalid JWT_ALGORITHM configured: {ALGORITHM}. Only HMAC algorithms are allowed: {', '.join(sorted(_ALLOWED_JWT_ALGORITHMS))}")
 ACCESS_TOKEN_EXPIRE_MINUTES = _get_positive_int_setting("ACCESS_TOKEN_EXPIRE_MINUTES", "30")
 REFRESH_TOKEN_EXPIRE_DAYS = _get_positive_int_setting("REFRESH_TOKEN_EXPIRE_DAYS", "7")
 
@@ -52,8 +60,8 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify a plain password against a hashed password"""
     try:
         return bcrypt.checkpw(plain_password.encode('utf-8'), hashed_password.encode('utf-8'))
-    except Exception as e:
-        print(f"Bcrypt verification error: {e}")
+    except ValueError as e:
+        logger.warning("Bcrypt verification failed: %s", e)
         return False
 
 
@@ -67,9 +75,9 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     """Create a JWT access token"""
     to_encode = data.copy()
     if expires_delta:
-        expire = datetime.utcnow() + expires_delta
+        expire = utc_now() + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+        expire = utc_now() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     
     to_encode.update({"exp": expire, "type": "access"})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
@@ -79,7 +87,7 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
 def create_refresh_token(data: dict) -> str:
     """Create a JWT refresh token"""
     to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    expire = utc_now() + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
     to_encode.update({"exp": expire, "type": "refresh"})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt

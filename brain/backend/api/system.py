@@ -55,8 +55,9 @@ def purge_offline_agents(session: Session = Depends(get_session)):
     Removes only agents that are currently offline.
     """
     try:
-        from datetime import datetime, timedelta
-        threshold = datetime.utcnow() - timedelta(minutes=10)
+        from core.time_utils import utc_now
+        from datetime import timedelta
+        threshold = utc_now() - timedelta(minutes=10)
         
         offline_agents = session.exec(select(Agent).where(Agent.last_heartbeat < threshold)).all()
         count = len(offline_agents)

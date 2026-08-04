@@ -5,32 +5,69 @@ from fastapi.middleware.cors import CORSMiddleware
 
 
 def load_local_env() -> None:
-    """Load simple KEY=VALUE settings from the backend-local .env file."""
+    """Load environment variables from a backend-local .env file.
+
+    Prefer using the `python-dotenv` library which correctly handles export
+    prefixes, inline comments, and quoted values containing special characters.
+    If `python-dotenv` is not available, fall back to the previous simple
+    parser (with a warning).
+    """
     env_file = Path(__file__).with_name(".env")
     if not env_file.is_file():
         return
 
-    for raw_line in env_file.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        if not key:
-            continue
-        os.environ.setdefault(key, value.strip().strip('"').strip("'"))
+    try:
+        from dotenv import load_dotenv
+        # load_dotenv accepts a path-like object
+        load_dotenv(dotenv_path=env_file)
+    except Exception as e:
+        logging.getLogger(__name__).warning("python-dotenv not available or failed to load; falling back to legacy parser: %s", e)
+        # Fallback: preserve previous simple parser behavior
+        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            if not key:
+                continue
+            os.environ.setdefault(key, value.strip().strip('"').strip("'"))
 
 
 load_local_env()
 
+import logging
+from contextlib import asynccontextmanager
+
+from core.scheduler import orchestrator
+from database import create_db_and_tables
+
+
+@asynccontextmanager
+async def lifespan(app):
+    """Lifespan context manager for app startup/shutdown.
+
+    Runs synchronous DB creation before starting the orchestrator, then
+    starts the orchestrator and yields control to the server. After the
+    server shuts down, stops the orchestrator.
+    """
+    # Ensure DB tables exist before starting background services
+    create_db_and_tables()
+    await orchestrator.start()
+    yield
+    await orchestrator.stop()
+
+
 app = FastAPI(
     title="Smart Audit Tool API",
     version="2.0.0",
-    description="Comprehensive IT audit and network scanning platform"
+    description="Comprehensive IT audit and network scanning platform",
+    lifespan=lifespan,
 )
 
-import logging
-logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+logging.getLogger("uvicorn.access").setLevel(logging.INFO)
+# Keep access logs enabled and routed through the application's logging
+# sink so structured request records are available to existing middleware/sinks.
 
 # CORS setup - Configure an allowlist from the `CORS_ALLOWED_ORIGINS` environment
 # variable (comma-separated). This enables a configurable CORS allowlist per deployment.
@@ -45,17 +82,6 @@ app.add_middleware(
 
 from api import scan, integrations, reports, auth, agent, vault, remediation, system, scheduler
 from api.auth import require_roles
-from core.scheduler import orchestrator
-from database import create_db_and_tables
-
-@app.on_event("startup")
-async def on_startup():
-    create_db_and_tables()
-    await orchestrator.start()
-
-@app.on_event("shutdown")
-async def on_shutdown():
-    await orchestrator.stop()
 
 # Include routers
 app.include_router(auth.router, prefix="/api/v1", tags=["Authentication"])

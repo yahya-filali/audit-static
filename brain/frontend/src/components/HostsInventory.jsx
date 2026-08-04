@@ -139,8 +139,9 @@ const HostsInventory = () => {
         if (!silent) setLoading(true);
         try {
             const res = await fetch(`${API_BASE}/hosts`);
+            if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
             const data = await res.json();
-            setHosts(data);
+            setHosts(Array.isArray(data) ? data : []);
         } catch (e) {
             console.error("Discovery error", e);
         } finally {

@@ -5,6 +5,7 @@ from sqlmodel import Session, select
 from core.scanner import NetworkScanner
 from datetime import datetime
 from typing import List, Optional
+from core.time_utils import utc_now
 
 from database import get_session
 from models.db import ScanJob, ScanResult, PortResult, Agent
@@ -59,16 +60,20 @@ class ScanResultResponse(BaseModel):
 class ScanCancelledError(Exception):
     pass
 
+
+class ScanTimeoutError(Exception):
+    pass
+
 def finalize_job(scan_id, total_found=None):
     """Mark scan job as completed and finalize timestamps"""
     from database import get_db_session
     from models.db import ScanJob
-    from datetime import datetime
+    from core.time_utils import utc_now
     with get_db_session() as session:
         job = session.exec(select(ScanJob).where(ScanJob.scan_id == scan_id)).first()
         if job:
             job.status = "completed"
-            job.completed_at = datetime.utcnow()
+            job.completed_at = utc_now()
             job.progress = 100
             if total_found is not None:
                 job.discovered_count = total_found
@@ -80,7 +85,7 @@ def persist_host_result(session, job, host_data, all_credentials, is_in_scope_fu
     """Helper to audit and persist a single host result immediately"""
     from core.auditor import Auditor
     from models.db import ScanResult, PortResult, Agent
-    from datetime import datetime
+    from core.time_utils import utc_now
     
     ip = host_data['ip']
     deep_findings = None
@@ -148,7 +153,7 @@ def persist_host_result(session, job, host_data, all_credentials, is_in_scope_fu
         status="up",
         hostname=best_hostname,
         os_info=os_display,
-        scan_time=datetime.utcnow(),
+        scan_time=utc_now(),
         scan_job_id=job.id,
         audit_data=deep_findings
     )
@@ -236,7 +241,7 @@ def run_background_scan(scan_id: str, network_prefix: str, scan_mode: str, ports
                 return
             
             job.status = "running"
-            job.started_at = datetime.utcnow()
+            job.started_at = utc_now()
             session.add(job)
             session.commit()
         
@@ -358,7 +363,7 @@ def run_background_scan(scan_id: str, network_prefix: str, scan_mode: str, ports
                             if job:
                                 job.status = "failed"
                                 job.error_message = "Agent polling timed out"
-                                job.completed_at = datetime.utcnow()
+                                job.completed_at = utc_now()
                                 poll_session.add(job)
                                 poll_session.commit()
                             raise ScanTimeoutError("Agent polling timed out")
@@ -375,7 +380,7 @@ def run_background_scan(scan_id: str, network_prefix: str, scan_mode: str, ports
                 job = session.exec(select(ScanJob).where(ScanJob.scan_id == scan_id)).first()
                 if job:
                     job.status = "completed"
-                    job.completed_at = datetime.utcnow()
+                    job.completed_at = utc_now()
                     job.progress = 100
                     session.add(job)
             print(f"Job {scan_id}: No active hosts found")
@@ -428,7 +433,7 @@ def run_background_scan(scan_id: str, network_prefix: str, scan_mode: str, ports
             if job:
                 job.status = "cancelled"
                 job.error_message = str(e)
-                job.completed_at = datetime.utcnow()
+                job.completed_at = utc_now()
                 session.add(job)
                 session.commit()
 
@@ -439,7 +444,7 @@ def run_background_scan(scan_id: str, network_prefix: str, scan_mode: str, ports
             if job:
                 job.status = "failed"
                 job.error_message = str(e)
-                job.completed_at = datetime.utcnow()
+                job.completed_at = utc_now()
                 session.add(job)
                 session.commit()
 
@@ -451,7 +456,7 @@ def run_background_scan(scan_id: str, network_prefix: str, scan_mode: str, ports
             if job:
                 job.status = "failed"
                 job.error_message = str(e)
-                job.completed_at = datetime.utcnow()
+                job.completed_at = utc_now()
                 session.add(job)
                 session.commit()
 

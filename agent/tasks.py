@@ -87,13 +87,10 @@ def _audit_single_host(host, ports, credentials):
             os_display = os_match[0].get('name', 'Unknown') if os_match else 'Unknown'
             
             ports_list = []
-            ssh_open = False
             for proto in h_data.all_protocols():
                 for p_num, p_data in h_data[proto].items():
                     if p_data['state'] == 'open':
                         ports_list.append({"port_number": p_num, "service": p_data.get('name', 'unknown')})
-                        if p_num == 22: 
-                            ssh_open = True
             
             audit_data = None
             # Only attempt audit if a management port is likely open (matching agent_v3 parity)
@@ -113,7 +110,12 @@ def _audit_single_host(host, ports, credentials):
                     else:
                         print(f"        [!] Auth failed or service unreachable for {cred.get('name')}")
             else:
-                print(f"      [ ] No credentials available for {host} in vault.")
+                if not credentials:
+                    print(f"      [ ] No credentials available for {host} in vault.")
+                elif not audit_possible:
+                    print(f"      [ ] Credentials present in vault but no management ports (22/23) open on {host}; skipping auth audit.")
+                else:
+                    print(f"      [ ] Skipping authenticated audit for {host}.")
 
             return {
                 "ip": host,
@@ -155,18 +157,41 @@ def _execute_scan(task_id, payload):
         # Parallel performance: Scan multiple hosts at once
         max_workers = 3 # Match agent_v3.py parallel level for stability
         from concurrent.futures import as_completed
+        # Throttle config: send full detailed_results every N hosts or every T seconds
+        progress_batch_size = 5
+        progress_interval = 5.0
+        last_full_report_time = time.time()
+        last_full_report_count = 0
+
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             # Map host audits
             future_to_host = {executor.submit(_audit_single_host, host, ports, credentials): host for host in active_ips}
-            
+
             for i, future in enumerate(as_completed(future_to_host)):
                 result = future.result()
                 if result:
                     detailed_results.append(result)
-                
+
                 # Report after each host finish for real-time UI updates
                 msg = f"Auditing in progress: {len(detailed_results)} machines scanned. ({i+1}/{len(active_ips)} processed)"
-                _report_task_progress(task_id, "running", detailed_results, msg)
+
+                # Decide whether to send the full detailed_results or a lightweight update
+                send_full = False
+                if (len(detailed_results) - last_full_report_count) >= progress_batch_size:
+                    send_full = True
+                elif (time.time() - last_full_report_time) >= progress_interval:
+                    send_full = True
+                elif i + 1 >= len(active_ips):
+                    send_full = True
+
+                if send_full:
+                    _report_task_progress(task_id, "running", detailed_results, msg)
+                    last_full_report_time = time.time()
+                    last_full_report_count = len(detailed_results)
+                else:
+                    # Lightweight update: send only the latest result (if any) to avoid re-sending large lists
+                    lightweight = [result] if result else []
+                    _report_task_progress(task_id, "running", lightweight, msg)
 
         # Final report
         _report_task_progress(task_id, "completed", detailed_results, f"Parallel Scan complete. {len(detailed_results)} hosts audited.")

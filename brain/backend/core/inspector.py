@@ -47,7 +47,7 @@ class Inspector:
 
     def _inspect_os_lifecycle(self):
         """Check for EOL or near-EOL operating systems"""
-        os_release = self.data.get("os_release", "").lower()
+        os_release = str(self.data.get("os_release", "") or "").lower()
         if not os_release: return
 
         eol_systems = {
@@ -129,7 +129,7 @@ class Inspector:
             )
 
         # Encryption
-        enc = sec.get("encryption", "").lower()
+        enc = str(sec.get("encryption", "") or "").lower()
         if "none" in enc or "off" in enc:
              self._add_finding(
                 severity="high",

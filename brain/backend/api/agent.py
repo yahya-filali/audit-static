@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 from pydantic import BaseModel
 from datetime import datetime, timedelta
 from typing import List, Optional
+from core.time_utils import utc_now
 
 from database import get_session
 from models.db import Agent, AgentTask, Credential
@@ -23,6 +24,12 @@ if not _CONFIGURED_AGENT_SHARED_SECRET:
     raise RuntimeError("AGENT_SHARED_SECRET must be configured")
 if _CONFIGURED_AGENT_SHARED_SECRET == "generate-a-long-random-agent-secret":
     raise RuntimeError("AGENT_SHARED_SECRET must not be the example placeholder; set a real secret")
+
+# Pre-encode configured secret once (fail fast on non-ASCII configured value)
+try:
+    _ENCODED_CONFIGURED_AGENT_SHARED_SECRET = _CONFIGURED_AGENT_SHARED_SECRET.encode("ascii")
+except UnicodeEncodeError:
+    raise RuntimeError("AGENT_SHARED_SECRET must be ASCII")
 
 
 def _hash_agent_secret(secret: str) -> str:
@@ -69,6 +76,7 @@ def require_agent_key(
 
         return agent_id
 
+    # Shared-secret fallback: validate provided ASCII key against pre-encoded configured secret
     if x_agent_key is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing agent credentials")
 
@@ -76,8 +84,8 @@ def require_agent_key(
         incoming = x_agent_key.encode("ascii")
     except UnicodeEncodeError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid agent credentials")
-    configured = _CONFIGURED_AGENT_SHARED_SECRET.encode("ascii")
-    if not secrets.compare_digest(incoming, configured):
+
+    if not secrets.compare_digest(incoming, _ENCODED_CONFIGURED_AGENT_SHARED_SECRET):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid agent credentials")
 
     return None
@@ -179,8 +187,7 @@ def require_agent_shared_key(x_agent_key: str = Header(None)):
         incoming = x_agent_key.encode("ascii")
     except UnicodeEncodeError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid agent credentials")
-    configured = _CONFIGURED_AGENT_SHARED_SECRET.encode("ascii")
-    if not secrets.compare_digest(incoming, configured):
+    if not secrets.compare_digest(incoming, _ENCODED_CONFIGURED_AGENT_SHARED_SECRET):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid agent credentials")
     return None
 
@@ -212,7 +219,7 @@ def register_agent(agent_data: AgentRegister, _: None = Depends(require_agent_sh
         existing_agent.os = agent_data.os
         existing_agent.os_release = agent_data.os_release
         existing_agent.machine = agent_data.machine
-        existing_agent.last_heartbeat = datetime.utcnow()
+        existing_agent.last_heartbeat = utc_now()
         existing_agent.status = "active"
         existing_agent.system_info = system_info
         existing_agent.agent_token_verifier = agent_verifier
@@ -272,7 +279,7 @@ def agent_heartbeat(heartbeat_data: AgentHeartbeat, authenticated_agent_id: str 
         raise HTTPException(status_code=404, detail="Agent not found")
     
     # Update heartbeat
-    agent.last_heartbeat = datetime.utcnow()
+    agent.last_heartbeat = utc_now()
     agent.status = "active"
     
     # Update system info if provided
@@ -326,7 +333,7 @@ def report_task_result(result: AgentTaskResult, authenticated_agent_id: str = De
     
     task.status = result.status
     task.results = result.results
-    task.completed_at = datetime.utcnow()
+    task.completed_at = utc_now()
     
     session.add(task)
     session.commit()
@@ -340,7 +347,7 @@ def list_agents(_: Agent = Depends(require_roles("viewer", "auditor", "admin")),
     List all registered agents
     """
     # Mark agents as offline if last heartbeat was more than 5 minutes ago
-    offline_threshold = datetime.utcnow() - timedelta(minutes=5)
+    offline_threshold = utc_now() - timedelta(minutes=5)
     
     agents = session.exec(select(Agent)).all()
     
@@ -367,7 +374,7 @@ def get_agent(agent_id: str, _: Agent = Depends(require_roles("viewer", "auditor
         raise HTTPException(status_code=404, detail="Agent not found")
     
     # Check if agent is offline
-    offline_threshold = datetime.utcnow() - timedelta(minutes=5)
+    offline_threshold = utc_now() - timedelta(minutes=5)
     if agent.last_heartbeat < offline_threshold:
         agent.status = "offline"
         session.add(agent)

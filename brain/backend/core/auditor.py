@@ -16,7 +16,8 @@ class Auditor:
         """Attempt to establish SSH connection with provided credentials"""
         try:
             self.client = paramiko.SSHClient()
-            self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            self.client.load_system_host_keys()
+            self.client.set_missing_host_key_policy(paramiko.RejectPolicy())
             
             # Connection timeout of 10 seconds
             self.client.connect(
@@ -32,10 +33,13 @@ class Auditor:
             print(f"Deep audit connection failed for {self.ip}: {e}")
             return False
 
-    def exec_command(self, command: str) -> Optional[str]:
+    def exec_command(self, command: str, stdin_input: Optional[str] = None) -> Optional[str]:
         """Execute a raw remote command and return the combined output (stdout + stderr)"""
         try:
             stdin, stdout, stderr = self.client.exec_command(command, timeout=5)
+            if stdin_input is not None:
+                stdin.write(stdin_input)
+                stdin.flush()
             # Combine stdout and stderr to catch hints in error messages or alternative streams
             output = stdout.read().decode('utf-8', errors='replace').strip()
             error = stderr.read().decode('utf-8', errors='replace').strip()
@@ -59,14 +63,13 @@ class Auditor:
             escaped = command.replace("'", "'\\''")
             
             if use_sudo and self.credential.password:
-                # Escape double quotes in password for the echo command
-                safe_password = self.credential.password.replace('"', '\\"')
-                # Use sudo -S to pipe password from echo to stdin
-                wrapped = f"bash -c 'echo \"{safe_password}\" | sudo -S {escaped}'"
+                wrapped = f"bash -c 'sudo -S -p "" {escaped}'"
+                stdin_input = self.credential.password + "\n"
             else:
                 wrapped = f"bash -c '{escaped}'"
+                stdin_input = None
         
-        return self.exec_command(wrapped)
+        return self.exec_command(wrapped, stdin_input)
 
     def audit(self) -> Dict:
         """Perform a full deep audit of the system with platform detection"""
@@ -278,14 +281,14 @@ class Auditor:
         services = self._exec_shell("systemctl list-units --type=service --state=running --no-pager --no-legend | head -n 10 | awk '{print $1}' | tr '\\n' ','")
         
         # Docker Details
-        has_docker = self._exec_shell("command -v docker", "linux") is not None
+        has_docker = bool(self._exec_shell("command -v docker", "linux"))
         docker_info = {}
         if has_docker:
             container_count = self._exec_shell("docker ps -q | wc -l")
-            container_names = self._exec_shell("docker ps --format '{{.Names}}' | tr '\\n' ','")
+            container_names = self._exec_shell("docker ps --format '{{.Names}}' | tr '\n' ','")
             docker_info = {
                 "running_containers": int(container_count) if container_count and container_count.isdigit() else 0,
-                "names": [n for n in container_names.split(',') if n]
+                "names": [n for n in (container_names or "").split(',') if n]
             }
 
         # Status Probes (Linux)
@@ -297,7 +300,7 @@ class Auditor:
             # ufw status output: "Status: active" or "Status: inactive"
             fw_status = fw_raw.split("\n")[0] if fw_raw else "Inactive/Unknown"
 
-        is_encrypted = self._exec_shell("lsblk -f | grep crypto", use_sudo=True) is not None
+        is_encrypted = bool(self._exec_shell("lsblk -f | grep crypto", use_sudo=True))
         vm_tools = self._exec_shell("systemctl is-active open-vm-tools qemu-guest-agent | grep active | head -1") or "None"
         
         # Antivirus detection (Linux)
@@ -307,7 +310,7 @@ class Auditor:
              av_status = "Active (Linux AV)"
         else:
              # Fallback: check for binary existence
-             has_clam = self._exec_shell("command -v clamscan") is not None
+             has_clam = bool(self._exec_shell("command -v clamscan"))
              av_status = "Not Detected / Missing" if not has_clam else "Installed (ClamAV)"
         
         # Pending updates (more robust parsing)

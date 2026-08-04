@@ -1,7 +1,8 @@
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
 from sqlmodel import select, Session
+from core.time_utils import utc_now
 from database import engine, get_db_session
 from models.db import AuditSchedule, ScanJob
 from api.scan import run_background_scan
@@ -44,7 +45,7 @@ class AuditOrchestrator:
             await asyncio.sleep(CHECK_INTERVAL_SECONDS)
 
     async def check_and_trigger_schedules(self):
-        now = datetime.utcnow()
+        now = utc_now()
         
         with Session(engine) as session:
             # Find active schedules where next_run_at <= now
@@ -107,7 +108,7 @@ class AuditOrchestrator:
         next_run = next_run.replace(hour=schedule.hour, minute=schedule.minute, second=0, microsecond=0)
         
         # If the calculated next_run is still in the past, push it forward
-        if next_run <= datetime.utcnow():
+        if next_run <= utc_now():
             if schedule.interval_type == "daily":
                 next_run += timedelta(days=1)
             elif schedule.interval_type == "weekly":

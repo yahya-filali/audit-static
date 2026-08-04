@@ -187,6 +187,9 @@ class NetworkScanner:
     ) -> List[Dict]:
         """Scans ports with professional details if Nmap is available."""
         if self.nm:
+            if not ips:
+                return []
+
             print(f"Using Nmap for professional port scan on {len(ips)} hosts...")
             results = []
             hostname_cache = {}
@@ -281,20 +284,38 @@ class NetworkScanner:
         
         host_results = {ip: {"ip": ip, "status": "up", "hostname": "Unknown", "ports": []} for ip in ips}
         hostname_cache = {}
+
+        # Resolve each host's name once, then reuse it for all port scans.
+        for ip in ips:
+            try:
+                hostname_cache[ip] = socket.getfqdn(ip) or "Unknown"
+            except:
+                hostname_cache[ip] = "Unknown"
+            host_results[ip]['hostname'] = hostname_cache[ip]
         
+        task_iter = ((ip, port) for ip in ips for port in ports_list)
+        in_flight = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
-            futures = [executor.submit(scan_host_port, ip, p) for ip in ips for p in ports_list]
-            for future in concurrent.futures.as_completed(futures):
-                ip, port, is_open, hostname = future.result()
-                if hostname != "Unknown":
-                    hostname_cache[ip] = hostname
-                    host_results[ip]['hostname'] = hostname
-                elif hostname_cache.get(ip):
-                    host_results[ip]['hostname'] = hostname_cache[ip]
-                if is_open:
-                    host_results[ip]['ports'].append({"port_number": port, "service": "unknown", "version": ""})
-                completed += 1
-                if completed % 20 == 0:
-                    self._update_progress((completed / total_scans) * 100, f"Port scan: {completed}/{total_scans}")
-        
+            while True:
+                while len(in_flight) < workers:
+                    try:
+                        ip, port = next(task_iter)
+                    except StopIteration:
+                        break
+                    future = executor.submit(scan_host_port, ip, port)
+                    in_flight[future] = (ip, port)
+
+                if not in_flight:
+                    break
+
+                done, _ = concurrent.futures.wait(in_flight, return_when=concurrent.futures.FIRST_COMPLETED)
+                for future in done:
+                    ip, port = in_flight.pop(future)
+                    _, _, is_open = future.result()
+                    if is_open:
+                        host_results[ip]['ports'].append({"port_number": port, "service": "unknown", "version": ""})
+                    completed += 1
+                    if completed % 20 == 0:
+                        self._update_progress((completed / total_scans) * 100, f"Port scan: {completed}/{total_scans}")
+
         return list(host_results.values())

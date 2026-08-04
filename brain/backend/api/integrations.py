@@ -4,7 +4,7 @@ from sqlmodel import Session, select
 from core.vsphere import VSphereConnector
 from database import get_session
 from models.db import Integration
-from datetime import datetime
+from core.time_utils import utc_now
 from core.vault_crypto import decrypt_secret, encrypt_secret
 
 router = APIRouter()
@@ -45,7 +45,7 @@ def connect_vsphere(auth: VSphereAuth, session: Session = Depends(get_session)):
             existing = session.exec(select(Integration).where(Integration.host == auth.host)).first()
             if existing:
                 existing.infra_data = infra_data
-                existing.last_sync = datetime.utcnow()
+                existing.last_sync = utc_now()
                 existing.status = "connected"
                 session.add(existing)
                 session.commit()
@@ -107,7 +107,7 @@ def sync_integration(integration_id: int, session: Session = Depends(get_session
         if connector.connect():
             infra_data = connector.get_infrastructure_overview()
             item.infra_data = infra_data
-            item.last_sync = datetime.utcnow()
+            item.last_sync = utc_now()
             item.status = "connected"
             session.add(item)
             session.commit()

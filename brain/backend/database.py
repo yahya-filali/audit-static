@@ -5,13 +5,20 @@ from sqlalchemy.exc import OperationalError
 import hashlib
 import secrets
 import time
+import os
+import logging
 
 sqlite_file_name = "audit_database.db"
 sqlite_url = f"sqlite:///{sqlite_file_name}"
 
+# Allow overriding the database URL via environment. Defaults to local SQLite file.
+DATABASE_URL = os.getenv("DATABASE_URL", sqlite_url)
+
+logger = logging.getLogger(__name__)
+
 # Enhanced engine with connection args for better performance
 engine = create_engine(
-    sqlite_url,
+    DATABASE_URL,
     echo=False,  # Set to True for debugging SQL queries
     connect_args={
         "check_same_thread": False,
@@ -22,7 +29,16 @@ engine = create_engine(
 
 
 def _ensure_agent_token_verifier_column():
-    """Add the agent_token_verifier column to existing Agent tables if missing."""
+    """Add the agent_token_verifier column to existing Agent tables if missing.
+
+    IMPORTANT: When this migration backfills `agent_token_verifier` for existing
+    Agent rows it generates new, undisclosed verifier tokens. This is an
+    intentionally fail-closed change: existing agents previously using a shared
+    or implicit authentication will no longer be able to authenticate and must
+    be re-registered (or have their verifiers distributed) after the migration.
+    Operators should be prepared to re-provision agents fleet-wide following
+    this migration.
+    """
     retries = 3
     while True:
         try:
@@ -33,7 +49,7 @@ def _ensure_agent_token_verifier_column():
 
                 if "agent_token_verifier" not in columns:
                     conn.execute(text("ALTER TABLE agent ADD COLUMN agent_token_verifier TEXT"))
-                    print("✓ Migration applied: added agent_token_verifier column")
+                    logger.info("Migration applied: added agent_token_verifier column. NOTE: verifier backfill generates undisclosed tokens and will block existing agents; re-register agents or distribute new verifiers to restore connectivity.")
                     columns.append("agent_token_verifier")
 
                 if "agent_token_verifier" in columns:
@@ -65,7 +81,7 @@ def create_db_and_tables():
     )
     SQLModel.metadata.create_all(engine)
     _ensure_agent_token_verifier_column()
-    print("✓ Database tables created successfully")
+    logger.info("Database tables created successfully")
 
 
 def get_session():

@@ -92,17 +92,24 @@ def apply_remediation(request: RemediationRequest, session: Session = Depends(ge
             auditor = Auditor(request.ip_address, cred)
             if auditor.connect():
                 shell = "windows" if is_windows else "linux"
-                # For Linux, we use sudo escalation if a password is available
-                use_sudo = (shell == "linux" and cred.password is not None)
-                
-                output = auditor._exec_shell(request.command, shell=shell, use_sudo=use_sudo)
-                
-                return {
-                    "status": "success",
-                    "host": request.ip_address,
-                    "command": request.command,
-                    "output": output
-                }
+                # Explicit boolean: only indicate sudo usage if Linux and a password exists
+                use_sudo = bool(shell == "linux" and cred.password)
+
+                try:
+                    output = auditor._exec_shell(request.command, shell=shell, use_sudo=use_sudo)
+                    return {
+                        "status": "success",
+                        "host": request.ip_address,
+                        "command": request.command,
+                        "output": output
+                    }
+                finally:
+                    # Ensure SSH client is closed/cleaned up regardless of success or failure
+                    try:
+                        if getattr(auditor, "client", None):
+                            auditor.client.close()
+                    except:
+                        pass
         except Exception as e:
             results.append(f"Cred '{cred.name}' failed: {str(e)}")
             continue

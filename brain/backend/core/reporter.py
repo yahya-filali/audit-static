@@ -6,6 +6,7 @@ from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, HRFlowable
 from reportlab.lib.units import inch
+import html
 
 class PDFReporter:
     def __init__(self):
@@ -202,6 +203,9 @@ class PDFReporter:
         elements.append(Spacer(1, 25))
         
         # --- 3. DETAILED FINDINGS ---
+        def _escape_markup(text: str) -> str:
+            return html.escape(str(text) or "").replace('\\n', '<br/>')
+
         elements.append(PageBreak())
         elements.append(Paragraph("2. DETAILED FINDINGS & REMEDIATION", self.styles['SectionHeader']))
         
@@ -210,7 +214,7 @@ class PDFReporter:
             elements.append(Paragraph("SYSTEM STATUS: SECURE. No major findings were identified during this scan cycle.", self.styles['Normal']))
         else:
             for i, issue in enumerate(issues):
-                elements.append(Paragraph(f"FINDING {i+1}: {issue['title']}", self.styles['FindingTitle']))
+                elements.append(Paragraph(f"FINDING {i+1}: {_escape_markup(issue['title'])}", self.styles['FindingTitle']))
                 
                 # Split recommendation into tiers for professional layout
                 rec_text = issue.get('recommendation', '')
@@ -227,11 +231,11 @@ class PDFReporter:
 
                 finding_table_data = [
                     ["SEVERITY", Paragraph(f"<b><font color={self._get_severity_color(issue['severity'])}>{issue['severity'].upper()}</font></b>", self.styles['FindingContent'])],
-                    ["TARGET", Paragraph(issue['host'], self.styles['FindingContent'])],
-                    ["COMPLIANCE", Paragraph(" | ".join(issue.get('compliance_labels', ['Non-standard'])), self.styles['FindingContent'])],
-                    ["IMPACT", Paragraph(issue['description'], self.styles['FindingContent'])],
-                    ["MITIGATION", Paragraph(f"<b>IMMEDIATE:</b><br/>{immediate}", self.styles['FindingContent'])],
-                    ["STRATEGY", Paragraph(f"<b>STRATEGIC:</b><br/>{strategic}", self.styles['FindingContent'])]
+                    ["TARGET", Paragraph(_escape_markup(issue['host']), self.styles['FindingContent'])],
+                    ["COMPLIANCE", Paragraph(_escape_markup(" | ".join(issue.get('compliance_labels', ['Non-standard']))), self.styles['FindingContent'])],
+                    ["IMPACT", Paragraph(_escape_markup(issue['description']), self.styles['FindingContent'])],
+                    ["MITIGATION", Paragraph(f"<b>IMMEDIATE:</b><br/>{_escape_markup(immediate)}", self.styles['FindingContent'])],
+                    ["STRATEGY", Paragraph(f"<b>STRATEGIC:</b><br/>{_escape_markup(strategic)}", self.styles['FindingContent'])]
                 ]
                 
                 ft = Table(finding_table_data, colWidths=[1.5 * inch, 5.5 * inch], repeatRows=0) # Total 7.0in

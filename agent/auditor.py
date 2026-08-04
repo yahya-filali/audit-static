@@ -1,3 +1,4 @@
+import logging
 import re
 import paramiko
 from typing import Dict, List, Optional
@@ -48,7 +49,8 @@ class AgentAuditor:
             output = stdout.read().decode('utf-8', errors='replace').strip()
             error = stderr.read().decode('utf-8', errors='replace').strip()
             return (output + "\n" + error).strip()
-        except:
+        except Exception as e:
+            logging.getLogger(__name__).warning("Command execution failed: %s", e)
             return None
 
     def _exec_shell(self, command: str, shell: str = "linux", use_sudo: bool = False) -> Optional[str]:
@@ -270,13 +272,13 @@ class AgentAuditor:
         mem_info = self._exec_shell("free -h | grep Mem | awk '{print $2, $3}'")
         disk_usage = self._exec_shell("df -h / | tail -1 | awk '{print $2, $3, $5}'")
         cpu_cores = self._exec_shell("nproc")
-        cpu_model = self._exec_shell("grep 'model name' /proc/cpuinfo | head -1 | cut -d: -f2").strip()
-        users = self._exec_shell("grep -E '/bin/(bash|sh|zsh|dash)$' /etc/passwd | cut -d: -f1 | tr '\\n' ','")
+        cpu_model = (self._exec_shell("grep 'model name' /proc/cpuinfo | head -1 | cut -d: -f2") or "").strip()
+        users = self._exec_shell("grep -E '/bin/(bash|sh|zsh|dash)$' /etc/passwd | cut -d: -f1 | tr '\\n' ','") or ""
         top_processes = self._exec_shell("ps -eo pid,pcpu,pmem,comm --sort=-pcpu | head -n 6 | tail -n 5")
-        ip_addr = self._exec_shell("ip -4 addr show | grep inet | awk '{print $NF \": \" $2}' | tr '\\n' ','")
-        services = self._exec_shell("systemctl list-units --type=service --state=running --no-pager --no-legend | head -n 10 | awk '{print $1}' | tr '\\n' ','")
+        ip_addr = self._exec_shell("ip -4 addr show | grep inet | awk '{print $NF \": \" $2}' | tr '\\n' ','") or ""
+        services = self._exec_shell("systemctl list-units --type=service --state=running --no-pager --no-legend | head -n 10 | awk '{print $1}' | tr '\\n' ','") or ""
         
-        has_docker = self._exec_shell("command -v docker", "linux") is not None
+        has_docker = bool(self._exec_shell("command -v docker", "linux"))
         docker_info = {}
         if has_docker:
             container_count = self._exec_shell("docker ps -q | wc -l")
@@ -292,13 +294,13 @@ class AgentAuditor:
         else:
             fw_status = fw_raw.split("\n")[0] if fw_raw else "Inactive/Unknown"
 
-        is_encrypted = self._exec_shell("lsblk -f | grep crypto", use_sudo=True) is not None
+        is_encrypted = bool(self._exec_shell("lsblk -f | grep crypto", use_sudo=True))
         vm_tools = self._exec_shell("systemctl is-active open-vm-tools qemu-guest-agent | grep active | head -1") or "None"
         av_check = self._exec_shell("systemctl is-active clamav-daemon falcon-sensor s1pulse sentinelone-agent | grep active | head -1")
         if av_check and "active" in av_check:
              av_status = "Active (Linux AV)"
         else:
-             has_clam = self._exec_shell("command -v clamscan") is not None
+             has_clam = bool(self._exec_shell("command -v clamscan"))
              av_status = "Not Detected / Missing" if not has_clam else "Installed (ClamAV)"
         
         pending_raw = self._exec_shell("apt-get upgrade -s | grep -P '^\\d+ upgraded' || yum check-update | grep -c 'updates'")
@@ -413,7 +415,7 @@ class AgentAuditor:
         sockets = self._exec_shell("netstat -tuln | grep LISTEN | awk '{print $4}' | cut -d: -f2 | sort -un | tr '\\n' ','", "android")
         mem = self._exec_shell("free -h | grep Mem | awk '{print $2, $3}'", "android")
         top_processes = self._exec_shell("top -n 1 -b -m 5 -s cpu", "android")
-        ip_addr = self._exec_shell("ip -4 addr show | grep inet | awk '{print $NF \": \" $2}' | tr '\\n' ','", "android")
+        ip_addr = self._exec_shell("ip -4 addr show | grep inet | awk '{print $NF \": \" $2}' | tr '\\n' ','", "android") or ""
 
         return {
             "status": "success",
@@ -449,9 +451,9 @@ class AgentAuditor:
         mem_info = self._exec_shell("sysctl -n hw.memsize | awk '{print $1/1024/1024/1024 \" GB\"}'")
         disk_usage = self._exec_shell("df -h / | tail -1 | awk '{print $2, $3, $5}'")
         cpu_model = self._exec_shell("sysctl -n machdep.cpu.brand_string")
-        users = self._exec_shell("dscl . list /Users | grep -v '^_' | tr '\\n' ','")
+        users = self._exec_shell("dscl . list /Users | grep -v '^_' | tr '\\n' ','") or ""
         top_processes = self._exec_shell("top -l 1 -n 5 -o cpu")
-        ip_addr = self._exec_shell("ifconfig | grep 'inet ' | awk '{print $2}' | tr '\\n' ','")
+        ip_addr = self._exec_shell("ifconfig | grep 'inet ' | awk '{print $2}' | tr '\\n' ','") or ""
         os_label = os_release.replace('\n', ' ') if os_release else 'Darwin'
 
         return {
